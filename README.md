@@ -41,9 +41,9 @@ Build instructions:
 ```powershell
 .\build.ps1
 ```
-or
+or, on Linux and macOS, using [PowerShell](https://learn.microsoft.com/powershell/scripting/install/installing-powershell)
 ```bash
-bash build.sh
+pwsh ./build.ps1
 ```
 
 That creates libraries in `artifacts` folder.

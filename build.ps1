@@ -5,7 +5,21 @@ param(
 
 $progressPreference = 'SilentlyContinue'
 
-./dotnet.cmd --version
+# `dotnet.cmd` is both a batch file and a shell script without a shebang line, so outside of Windows PowerShell can't
+# execute it directly (it either fails with "Exec format error" or hands the file over to `xdg-open`), and it has to be
+# run through `sh` instead.
+$isWindowsHost = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
+
+function Invoke-DotNet {
+    if ($isWindowsHost) {
+        & .\dotnet.cmd @args
+    }
+    else {
+        & sh ./dotnet.cmd @args
+    }
+}
+
+Invoke-DotNet --version
 
 Push-Location -Path Protocol
 Try {
@@ -30,7 +44,7 @@ function Build-Project {
         $binLogArg = $null
     }
 
-    & .\dotnet.cmd build $binLogArg "/p:Configuration=$Configuration" $Project
+    Invoke-DotNet build $binLogArg "/p:Configuration=$Configuration" $Project
 
     if ($LASTEXITCODE -ne 0) {
         throw "Could not build $Project (exit code $LASTEXITCODE)"
