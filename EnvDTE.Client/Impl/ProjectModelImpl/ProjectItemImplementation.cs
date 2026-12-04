@@ -14,6 +14,8 @@ namespace JetBrains.EnvDTE.Client.Impl.ProjectModelImpl
         [NotNull] ProjectImplementation containingProject)
         : ProjectItem
     {
+        private const string FullPathProperty = "FullPath";
+
         [CanBeNull] private ProjectItemPropertiesImplementation _properties;
         protected DteImplementation DteImplementation => dte;
         internal ProjectItemModel ProjectItemModel => projectItemModel;
@@ -68,6 +70,29 @@ namespace JetBrains.EnvDTE.Client.Impl.ProjectModelImpl
 
         public void Remove() => dte.DteProtocolModel.ProjectItem_remove.Sync(new(projectItemModel));
 
+        [CanBeNull]
+        public string get_FileNames(short index)
+        {
+            // The index is documented as 1-based, but VS also accepts 0 and existing consumers (e.g. T4 templates) rely on it
+            if (index < 0 || index > FileCount) throw new ArgumentOutOfRangeException(nameof(index));
+            return FullPath;
+        }
+
+        public bool get_IsOpen(string viewKind = Constants.vsViewKindAny) =>
+            IsPhysicalFile && dte.ItemOperations.IsFileOpen(FullPath, viewKind);
+
+        public Window Open(string viewKind = Constants.vsViewKindPrimary) => IsPhysicalFile
+            ? dte.ItemOperations.OpenFile(FullPath, viewKind)
+            : throw new InvalidOperationException("Only file project items can be opened.");
+
+        [CanBeNull]
+        private string FullPath =>
+            dte.DteProtocolModel.ProjectItem_get_Property.Sync(new(FullPathProperty, projectItemModel));
+
+        // `Kind` is overridden for solution items, so the kind of the underlying item has to be requested
+        private bool IsPhysicalFile =>
+            dte.DteProtocolModel.ProjectItem_get_Kind.Sync(new(projectItemModel)) == ProjectItemKindModel.PhysicalFile;
+
         #region NotImplemented
 
         public bool IsDirty
@@ -87,15 +112,7 @@ namespace JetBrains.EnvDTE.Client.Impl.ProjectModelImpl
 
         public ConfigurationManager ConfigurationManager => throw new NotImplementedException();
         public Document Document => throw new NotImplementedException();
-        public string get_FileNames(short index) => throw new NotImplementedException();
         public bool SaveAs(string newFileName) => throw new NotImplementedException();
-
-        public bool get_IsOpen(string viewKind = Constants.vsViewKindAny) =>
-            throw new NotImplementedException();
-
-        public Window Open(string viewKind = Constants.vsViewKindPrimary) =>
-            throw new NotImplementedException();
-
         public void ExpandView() => throw new NotImplementedException();
         public object get_Extender(string extenderName) => throw new NotImplementedException();
         public void Save(string fileName = "") => throw new NotImplementedException();
