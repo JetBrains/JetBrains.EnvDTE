@@ -45,11 +45,13 @@ namespace JetBrains.EnvDTE.Client.Impl.ProjectModelImpl
 
         public Project Item(object index)
         {
+            if (index is string) return Projects.Item(index);
+
             var i = ImplementationUtil.GetValidIndexOrThrow(index);
             var item = dte.DteProtocolModel.Solution_Item.Sync(i);
             return item is null
                 ? throw new ArgumentOutOfRangeException()
-                : new ProjectImplementation(dte, item);
+                : ImplementationUtil.GetProjectImplementation(dte, item);
         }
 
         public ProjectItem FindProjectItem(string fileName)
