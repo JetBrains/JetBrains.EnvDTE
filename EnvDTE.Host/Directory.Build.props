@@ -26,7 +26,7 @@
         <Error Text="Please run `./gradlew :prepare`" />
     </Target>
 
-    <Import Project="$(MSBuildThisFileDirectory)..\Protocol\build\DotNetSdkPath.Generated.props" Condition="Exists('$(MSBuildThisFileDirectory)..\Protocol\build\DotNetSdkPath.Generated.props')" />
+    <Import Project="$(MSBuildThisFileDirectory)..\Protocol\build\DotNetSdkPath.generated.props" Condition="Exists('$(MSBuildThisFileDirectory)..\Protocol\build\DotNetSdkPath.generated.props')" />
 
     <PropertyGroup>
         <JetBrainsRiderRdBackendCommonReference>$(DotNetSdkPath)\Build\PackageReference.JetBrains.Rider.RdBackend.Common.Props</JetBrainsRiderRdBackendCommonReference>
