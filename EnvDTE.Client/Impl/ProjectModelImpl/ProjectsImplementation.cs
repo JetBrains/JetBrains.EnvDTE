@@ -28,6 +28,16 @@ namespace JetBrains.EnvDTE.Client.Impl.ProjectModelImpl
         [NotNull]
         public Project Item(object index)
         {
+            // Like in VS, a project can also be looked up by its unique name (see `Project.UniqueName`)
+            if (index is string uniqueName)
+            {
+                var projectModel = ProjectModels.FirstOrDefault(model => uniqueName.Equals(
+                    dte.DteProtocolModel.Project_get_UniqueName.Sync(new(model)), StringComparison.OrdinalIgnoreCase));
+                return projectModel is null
+                    ? throw new ArgumentException($"There is no project with the unique name '{uniqueName}'.", nameof(index))
+                    : CreateProject(projectModel);
+            }
+
             var i = ImplementationUtil.GetValidIndexOrThrow(index, Count);
             return CreateProject(ProjectModels[i]);
         }
