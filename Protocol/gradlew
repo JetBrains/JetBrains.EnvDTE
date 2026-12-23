@@ -116,6 +116,173 @@ esac
 
 
 
+# GRADLE JVM WRAPPER START MARKER
+retry_on_error () {
+  n="$1"
+  shift
+  for _ in $(seq 2 "$n"); do
+    "$@" 2>&1 && return || echo "WARNING: Command '$1' returned non-zero exit status $?, try again"
+  done
+  "$@"
+}
+jvm_is_up_to_date () {
+  [ -n "$(ls "$JVM_TARGET_DIR" 2>/dev/null)" ] && grep -q -x "$JVM_URL" "$JVM_TARGET_DIR/.flag" 2>/dev/null
+}
+KEEP_ROSETTA2=false
+BUILD_DIR="${HOME}/.local/share/gradle-jvm"
+JVM_ARCH=$(uname -m)
+if [ "$darwin" = "true" ] && ! $KEEP_ROSETTA2 && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = "1" ]; then
+    JVM_ARCH=arm64
+fi
+JVM_TEMP_FILE=$BUILD_DIR/gradle-jvm-temp.tar.gz
+if [ "$darwin" = "true" ]; then
+    case $JVM_ARCH in
+    x86_64)
+        JVM_URL=https://download.oracle.com/java/25/archive/jdk-25.0.2_macos-x64_bin.tar.gz
+        JVM_SHA256=e4f4a4b10883c1d3a0a1cefa9cd3e4ac1ed8b8e053d12ab34adc39a6875b984d
+        JVM_TARGET_DIR=$BUILD_DIR/jdk-25.0.2_macos-x64_bin-99fbca
+        ;;
+    arm64)
+        JVM_URL=https://download.oracle.com/java/25/archive/jdk-25.0.2_macos-aarch64_bin.tar.gz
+        JVM_SHA256=045d17ca8a00f77d91f43a12c8a023598837acc576d0701193ccf560f62ef4b4
+        JVM_TARGET_DIR=$BUILD_DIR/jdk-25.0.2_macos-aarch64_bin-d7817e
+        ;;
+    *)
+        die "Unknown architecture $JVM_ARCH"
+        ;;
+    esac
+elif [ "$cygwin" = "true" ] || [ "$msys" = "true" ]; then
+    JVM_URL=https://download.oracle.com/java/25/archive/jdk-25.0.2_windows-x64_bin.zip
+    JVM_SHA256=56fbc625835eaa4e96942e9d8df38ffdf6009e0062620aaf9a8b647a5cd8ec7a
+    JVM_TARGET_DIR=$BUILD_DIR/jdk-25.0.2_windows-x64_bin-96701c
+else
+    JVM_ARCH=$(linux$(getconf LONG_BIT) uname -m)
+    case $JVM_ARCH in
+        x86_64)
+            JVM_URL=https://download.oracle.com/java/25/archive/jdk-25.0.2_linux-x64_bin.tar.gz
+            JVM_SHA256=505fdcb1f172b4aad23415f0584912cff90b7d902adc5f1593894b4a8cbf7c39
+            JVM_TARGET_DIR=$BUILD_DIR/jdk-25.0.2_linux-x64_bin-3c4431
+            ;;
+        aarch64)
+            JVM_URL=https://download.oracle.com/java/25/archive/jdk-25.0.2_linux-aarch64_bin.tar.gz
+            JVM_SHA256=1aaf2d46506ecdf15569d5d3f0c2295a7c18795ec7a6ee030cf19406daccd0dc
+            JVM_TARGET_DIR=$BUILD_DIR/jdk-25.0.2_linux-aarch64_bin-a88282
+            ;;
+        *)
+            die "Unknown architecture $JVM_ARCH"
+            ;;
+        esac
+fi
+
+set -e
+
+if jvm_is_up_to_date; then
+    # Everything is up-to-date in $JVM_TARGET_DIR, do nothing
+    true
+else
+while true; do  # Note: emulates goto
+  mkdir -p "$BUILD_DIR"
+  LOCK_FILE=$BUILD_DIR/.gradle-jvm-lock.pid
+  TMP_LOCK_FILE=$BUILD_DIR/.tmp.$$.pid
+  echo $$ >"$TMP_LOCK_FILE"
+  LN_FAILED_COUNT=0
+  while ! ln "$TMP_LOCK_FILE" "$LOCK_FILE" 2>/dev/null; do
+    if [ ! -e "$LOCK_FILE" ]; then
+      # ln failed, but there is no lock file: either the owner has just released it
+      # (retry will succeed), or the filesystem does not support hard links.
+      LN_FAILED_COUNT=$((LN_FAILED_COUNT + 1))
+      if [ "$LN_FAILED_COUNT" -ge 10 ]; then
+        rm -f "$TMP_LOCK_FILE"
+        die "ERROR: Unable to create the lock file $LOCK_FILE. Check that the filesystem supports hard links."
+      fi
+      sleep 1
+      continue
+    fi
+    LN_FAILED_COUNT=0
+    LOCK_OWNER=$(cat "$LOCK_FILE" 2>/dev/null || true)
+    while [ -n "$LOCK_OWNER" ] && kill -0 "$LOCK_OWNER" 2>/dev/null; do
+      warn "Waiting for the process $LOCK_OWNER to finish the JVM bootstrap"
+      sleep 1
+      LOCK_OWNER=$(cat "$LOCK_FILE" 2>/dev/null || true)
+      # Hurry up, bootstrap is ready..
+      if jvm_is_up_to_date; then
+        rm -f "$TMP_LOCK_FILE"
+        break 3  # Note: goto out of the outer if-else block.
+      fi
+    done
+    if [ -n "$LOCK_OWNER" ] && grep -q -x "$LOCK_OWNER" "$LOCK_FILE" 2>/dev/null; then
+      die "ERROR: The lock file $LOCK_FILE still exists on disk after the owner process $LOCK_OWNER exited"
+    fi
+  done
+  trap 'rm -f "$LOCK_FILE"' EXIT
+  rm "$TMP_LOCK_FILE"
+  if ! jvm_is_up_to_date; then
+  echo "Downloading $JVM_URL to $JVM_TEMP_FILE"
+
+  rm -f "$JVM_TEMP_FILE"
+  mkdir -p "$BUILD_DIR"
+  if command -v curl >/dev/null 2>&1; then
+      if [ -t 1 ]; then CURL_PROGRESS="--progress-bar"; else CURL_PROGRESS="--silent --show-error"; fi
+      # shellcheck disable=SC2086
+      retry_on_error 5 curl $CURL_PROGRESS -L --output "${JVM_TEMP_FILE}" "$JVM_URL"
+  elif command -v wget >/dev/null 2>&1; then
+      if [ -t 1 ]; then WGET_PROGRESS=""; else WGET_PROGRESS="-nv"; fi
+      retry_on_error 5 wget $WGET_PROGRESS -O "${JVM_TEMP_FILE}" "$JVM_URL"
+  else
+      die "ERROR: Please install wget or curl"
+  fi
+
+  if [ -n "$JVM_SHA256" ]; then
+    if command -v sha256sum >/dev/null 2>&1; then
+      ACTUAL_SHA256=$(sha256sum "$JVM_TEMP_FILE" | cut -d' ' -f1)
+    elif command -v shasum >/dev/null 2>&1; then
+      ACTUAL_SHA256=$(shasum -a 256 "$JVM_TEMP_FILE" | cut -d' ' -f1)
+    else
+      die "ERROR: Please install sha256sum or shasum to verify the downloaded JVM"
+    fi
+    if [ "$ACTUAL_SHA256" != "$JVM_SHA256" ]; then
+      rm -f "$JVM_TEMP_FILE"
+      die "ERROR: SHA-256 mismatch for $JVM_URL: expected $JVM_SHA256, actual $ACTUAL_SHA256"
+    fi
+  fi
+
+  echo "Extracting $JVM_TEMP_FILE to $JVM_TARGET_DIR"
+  rm -rf "$JVM_TARGET_DIR"
+  mkdir -p "$JVM_TARGET_DIR"
+
+  case "$JVM_URL" in
+    *".zip") unzip "$JVM_TEMP_FILE" -d "$JVM_TARGET_DIR" ;;
+    *) tar -x -f "$JVM_TEMP_FILE" -C "$JVM_TARGET_DIR" ;;
+  esac
+
+  rm -f "$JVM_TEMP_FILE"
+
+  echo "$JVM_URL" >"$JVM_TARGET_DIR/.flag"
+  fi
+  rm "$LOCK_FILE"
+  trap - EXIT
+  break
+done
+fi
+
+JAVA_HOME=
+for d in "$JVM_TARGET_DIR" "$JVM_TARGET_DIR"/* "$JVM_TARGET_DIR"/Contents/Home "$JVM_TARGET_DIR"/*/Contents/Home; do
+  if [ -e "$d/bin/java" ]; then
+    JAVA_HOME="$d"
+  fi
+done
+
+if [ -z "$JAVA_HOME" ] || [ '!' -e "$JAVA_HOME/bin/java" ]; then
+  die "Unable to find bin/java under $JVM_TARGET_DIR"
+fi
+
+# Make it available for child processes
+export JAVA_HOME
+
+set +e
+
+# GRADLE JVM WRAPPER END MARKER
+
 # Determine the Java command to use to start the JVM.
 if [ -n "$JAVA_HOME" ] ; then
     if [ -x "$JAVA_HOME/jre/sh/java" ] ; then
