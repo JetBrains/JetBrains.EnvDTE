@@ -65,6 +65,125 @@ for %%i in ("%APP_HOME%") do set APP_HOME=%%~fi
 @rem Add default JVM options here. You can also use JAVA_OPTS and GRADLE_OPTS to pass JVM options to this script.
 set DEFAULT_JVM_OPTS="-Xmx64m" "-Xms64m"
 
+@rem GRADLE JVM WRAPPER START MARKER
+
+setlocal
+set BUILD_DIR=%LOCALAPPDATA%\gradle-jvm
+
+for /f "tokens=3 delims= " %%A in ('reg query "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment" /v "PROCESSOR_ARCHITECTURE"') do set WIN_ARCH=%%A
+if "%WIN_ARCH%" equ "AMD64" (
+    set JVM_TARGET_DIR=%BUILD_DIR%\jdk-25.0.2_windows-x64_bin-96701c\
+    set JVM_URL=https://download.oracle.com/java/25/archive/jdk-25.0.2_windows-x64_bin.zip
+    set JVM_SHA256=56fbc625835eaa4e96942e9d8df38ffdf6009e0062620aaf9a8b647a5cd8ec7a
+) else if "%WIN_ARCH%" equ "ARM64" (
+    set JVM_TARGET_DIR=%BUILD_DIR%\microsoft-jdk-25.0.2-windows-aarch64-7d2a81\
+    set JVM_URL=https://aka.ms/download-jdk/microsoft-jdk-25.0.2-windows-aarch64.zip
+    set JVM_SHA256=e0d9380cf3d0b5efc675664fa0db22cc9eb5d77c4fd2a132f4b58df0608593cf
+) else (
+    echo Unknown architecture %WIN_ARCH%
+    goto jvmWrapperFail
+)
+
+set IS_TAR_GZ=0
+set JVM_TEMP_FILE=gradle-jvm.zip
+
+if /I "%JVM_URL:~-7%"==".tar.gz" (
+    set IS_TAR_GZ=1
+    set JVM_TEMP_FILE=gradle-jvm.tar.gz
+)
+
+set POWERSHELL=%SystemRoot%\system32\WindowsPowerShell\v1.0\powershell.exe
+set JVM_DOWNLOAD_ATTEMPTED=0
+
+if not exist "%JVM_TARGET_DIR%.flag" goto downloadAndExtractJvm
+
+set /p CURRENT_FLAG=<"%JVM_TARGET_DIR%.flag"
+if "%CURRENT_FLAG%" == "%JVM_URL%" goto continueWithJvm
+
+:downloadAndExtractJvm
+
+set JVM_DOWNLOAD_ATTEMPTED=1
+
+set DOWNLOAD_AND_EXTRACT_JVM_PS1= ^
+Set-StrictMode -Version 3.0; ^
+$ErrorActionPreference = 'Stop'; ^
+ ^
+$createdNew = $false; ^
+$lock = New-Object System.Threading.Mutex($true, 'Global\gradle-jvm-wrapper-lock', [ref]$createdNew); ^
+if (-not $createdNew) { ^
+    Write-Host 'Waiting for the other process to finish the JVM bootstrap'; ^
+    try { [void]$lock.WaitOne(); } catch [System.Threading.AbandonedMutexException] { } ^
+} ^
+ ^
+try { ^
+    if ((Get-Content '%JVM_TARGET_DIR%.flag' -ErrorAction Ignore) -ne '%JVM_URL%') { ^
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; ^
+        Write-Host 'Downloading %JVM_URL% to %BUILD_DIR%\%JVM_TEMP_FILE%'; ^
+        [void](New-Item '%BUILD_DIR%' -ItemType Directory -Force); ^
+        (New-Object Net.WebClient).DownloadFile('%JVM_URL%', '%BUILD_DIR%\%JVM_TEMP_FILE%'); ^
+         ^
+        if (-not [string]::IsNullOrEmpty($env:JVM_SHA256)) { ^
+            $sha256Stream = [System.IO.File]::OpenRead('%BUILD_DIR%\%JVM_TEMP_FILE%'); ^
+            try { $hashBytes = [System.Security.Cryptography.SHA256]::Create().ComputeHash($sha256Stream); } finally { $sha256Stream.Close(); } ^
+            $actualSha256 = ([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant(); ^
+            if ($actualSha256 -ne $env:JVM_SHA256) { ^
+                Remove-Item '%BUILD_DIR%\%JVM_TEMP_FILE%'; ^
+                throw ('SHA-256 mismatch for %JVM_URL%: expected ' + $env:JVM_SHA256 + ', actual ' + $actualSha256); ^
+            } ^
+        } ^
+         ^
+        Write-Host 'Extracting %BUILD_DIR%\%JVM_TEMP_FILE% to %JVM_TARGET_DIR%'; ^
+        if (Test-Path '%JVM_TARGET_DIR%') { ^
+            Remove-Item '%JVM_TARGET_DIR%' -Recurse -Force; ^
+        } ^
+        [void](New-Item '%JVM_TARGET_DIR%' -ItemType Directory -Force); ^
+        if ('%IS_TAR_GZ%' -eq '1') { ^
+            tar -x -f '%BUILD_DIR%\%JVM_TEMP_FILE%' -C '%JVM_TARGET_DIR%.'; ^
+            if ($LASTEXITCODE -ne 0) { throw 'tar extraction failed'; } ^
+        } else { ^
+            Add-Type -A 'System.IO.Compression.FileSystem'; ^
+            [IO.Compression.ZipFile]::ExtractToDirectory('%BUILD_DIR%\%JVM_TEMP_FILE%', '%JVM_TARGET_DIR%'); ^
+        } ^
+        Remove-Item '%BUILD_DIR%\%JVM_TEMP_FILE%'; ^
+         ^
+        Set-Content '%JVM_TARGET_DIR%.flag' -Value '%JVM_URL%'; ^
+    } ^
+} ^
+finally { ^
+    [void]$lock.ReleaseMutex(); ^
+}
+
+"%POWERSHELL%" -nologo -noprofile -Command %DOWNLOAD_AND_EXTRACT_JVM_PS1%
+if errorlevel 1 goto jvmWrapperFail
+
+:continueWithJvm
+
+set JAVA_HOME=
+for /d %%d in ("%JVM_TARGET_DIR%"*) do if exist "%%d\bin\java.exe" set JAVA_HOME=%%d
+if not defined JAVA_HOME (
+  if "%JVM_DOWNLOAD_ATTEMPTED%"=="0" (
+    DEL /F /Q "%JVM_TARGET_DIR%.flag" 2>NUL
+    goto downloadAndExtractJvm
+  )
+  echo Unable to find java.exe under %JVM_TARGET_DIR%
+  goto jvmWrapperFail
+)
+
+@rem Open an inner setlocal after propagating JAVA_HOME so that an outer
+@rem endlocal before launching Java (as in Gradle 9.7+) only pops this inner
+@rem scope, keeping JAVA_HOME for the JVM while cmd still cleans up on exit.
+endlocal & set "JAVA_HOME=%JAVA_HOME%" & setlocal
+goto jvmWrapperEnd
+
+:jvmWrapperFail
+set EXIT_CODE=%ERRORLEVEL%
+if %EXIT_CODE% equ 0 set EXIT_CODE=1
+if not ""=="%GRADLE_EXIT_CONSOLE%" exit %EXIT_CODE%
+exit /b %EXIT_CODE%
+
+:jvmWrapperEnd
+@rem GRADLE JVM WRAPPER END MARKER
+
 @rem Find java.exe
 if defined JAVA_HOME goto findJavaFromJavaHome
 
