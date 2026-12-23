@@ -10,8 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   regenerate:
@@ -32,6 +31,7 @@ jobs:
       - name: Create pull request
         uses: peter-evans/create-pull-request@v8
         with:
+          token: ${{ secrets.WRAPPER_UPDATE_PAT }}
           branch: regenerate-gradle-wrapper
           commit-message: Regenerate Gradle Wrapper
           title: Regenerate Gradle Wrapper
