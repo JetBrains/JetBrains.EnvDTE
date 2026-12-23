@@ -2,7 +2,9 @@ name: Regenerate Gradle Wrapper
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - garidozv-patch-1
     paths:
       - 'Protocol/gradle/wrapper/gradle-wrapper.properties'
   workflow_dispatch:
