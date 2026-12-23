@@ -36,7 +36,4 @@ jobs:
           commit-message: Regenerate Gradle Wrapper
           title: Regenerate Gradle Wrapper
           delete-branch: true
-          add-paths: |
-            Protocol/gradlew
-            Protocol/gradlew.bat
-            Protocol/gradle/wrapper/gradle-wrapper.jar
+          add-paths: Protocol/
