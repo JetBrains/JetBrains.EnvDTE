@@ -1,0 +1,40 @@
+name: Regenerate Gradle Wrapper
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Protocol/gradle/wrapper/gradle-wrapper.properties'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  regenerate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: 'jetbrains'
+          java-version: '25'
+
+      - name: Regenerate wrapper
+        working-directory: Protocol
+        run: bash ./gradlew wrapper
+
+      - name: Create pull request
+        uses: peter-evans/create-pull-request@v8
+        with:
+          branch: regenerate-gradle-wrapper
+          commit-message: Regenerate Gradle Wrapper
+          title: Regenerate Gradle Wrapper
+          delete-branch: true
+          add-paths: |
+            Protocol/gradlew
+            Protocol/gradlew.bat
+            Protocol/gradle/wrapper/gradle-wrapper.jar
